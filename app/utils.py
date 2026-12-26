@@ -188,3 +188,30 @@ def parse_interactive_rule_input(payload: str) -> tuple[str, str, str]:
         if len(parts) >= 2:
             return "combo", scope, " + ".join(parts)
     return "plain", scope, remaining
+
+
+def split_named_rule_input(raw: str) -> tuple[str, str]:
+    """Split optional rule name from regex input.
+
+    Supported formats:
+      - '北美家宽运营商 :: (?<![a-z0-9])(verizon|cox)(?![a-z0-9])' -> ('北美家宽运营商', '...')
+      - Two lines: line1 = name (<=40 chars, no regex anchor/lookaround), line2 = pattern
+      - Plain regex -> ('', raw)
+    """
+    cleaned = raw.strip()
+    if not cleaned:
+        return "", ""
+
+    if " :: " in cleaned:
+        left, _, right = cleaned.partition(" :: ")
+        name, body = left.strip(), right.strip()
+        if name and body:
+            return name[:40], body
+
+    lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
+    if len(lines) == 2:
+        name, body = lines[0], lines[1]
+        if len(name) <= 40 and not any(tok in name for tok in ("(?=", "(?<", "(?!", "\\b", "^", "$")):
+            return name, body
+
+    return "", cleaned

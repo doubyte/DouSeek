@@ -9,6 +9,7 @@ from app.utils import (
     is_in_quiet_hours,
     normalize_quiet_hours,
     parse_interactive_rule_input,
+    split_named_rule_input,
     strip_html,
 )
 
@@ -53,3 +54,15 @@ def test_format_iso_datetime():
 def test_strip_html_removes_ansi_codes():
     raw = "<p>\x1b[1mIP质量体检报告：\x1b[36m108.7.*.*\x1b[0m</p>"
     assert strip_html(raw) == "IP质量体检报告：108.7.*.*"
+
+
+def test_split_named_rule_input():
+    assert split_named_rule_input("北美家宽运营商 :: verizon|cox") == (
+        "北美家宽运营商",
+        "verizon|cox",
+    )
+    assert split_named_rule_input("北美家宽运营商\nverizon|cox") == (
+        "北美家宽运营商",
+        "verizon|cox",
+    )
+    assert split_named_rule_input(r"^(?=.*美国)(?=.*家宽)") == ("", r"^(?=.*美国)(?=.*家宽)")

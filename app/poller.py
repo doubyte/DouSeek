@@ -12,7 +12,7 @@ from app.config import Settings
 from app.db import Database, PollingUserRecord
 from app.formatter import MessageFormatter
 from app.matcher import (
-    extract_matched_labels,
+    format_primary_match_label,
     format_rule_display,
     match_block_rules,
     match_keyword_rules,
@@ -333,13 +333,14 @@ class FeedPoller:
                 continue
 
             extra_labels = [f"作者:{followed_rule.author}"] if followed_rule else []
-            matched_labels = extract_matched_labels(
+            primary_label = format_primary_match_label(
                 title=entry.title,
                 full_text=entry.source_text,
                 matched_rules=matched_rules,
                 extra_labels=extra_labels,
                 timeout_seconds=self.settings.regex_timeout_seconds,
             )
+            matched_labels = [primary_label] if primary_label else []
 
             message = self.formatter.render(
                 title=entry.title,

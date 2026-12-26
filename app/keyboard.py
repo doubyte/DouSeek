@@ -83,28 +83,46 @@ def build_new_block_panel(scope: str = "all") -> InlineKeyboardMarkup:
     )
 
 
-def build_rule_added_keyboard(rule_id: int, scope: str) -> InlineKeyboardMarkup:
+def build_rule_added_keyboard(
+    rule_id: int,
+    scope: str,
+    *,
+    has_name: bool = False,
+) -> InlineKeyboardMarkup:
     toggle_label = "🌐 切为全文" if scope == "title" else "🎯 切为仅标题"
+    name_label = "🏷 改名称" if has_name else "🏷 命名"
     return InlineKeyboardMarkup(
         [
             [
+                InlineKeyboardButton(name_label, callback_data=f"addedkw:rename:{rule_id}"),
                 InlineKeyboardButton(toggle_label, callback_data=f"addedkw:scope:{rule_id}"),
+            ],
+            [
                 InlineKeyboardButton("🧪 测一下", callback_data="addedkw:test"),
                 InlineKeyboardButton("🗑 撤销", callback_data=f"addedkw:undo:{rule_id}"),
-            ]
+            ],
         ]
     )
 
 
-def build_block_added_keyboard(block_id: int, scope: str) -> InlineKeyboardMarkup:
+def build_block_added_keyboard(
+    block_id: int,
+    scope: str,
+    *,
+    has_name: bool = False,
+) -> InlineKeyboardMarkup:
     toggle_label = "🌐 切为全文" if scope == "title" else "🎯 切为仅标题"
+    name_label = "🏷 改名称" if has_name else "🏷 命名"
     return InlineKeyboardMarkup(
         [
             [
+                InlineKeyboardButton(name_label, callback_data=f"addedblk:rename:{block_id}"),
                 InlineKeyboardButton(toggle_label, callback_data=f"addedblk:scope:{block_id}"),
+            ],
+            [
                 InlineKeyboardButton("🧪 测一下", callback_data="addedblk:test"),
                 InlineKeyboardButton("🗑 撤销", callback_data=f"addedblk:undo:{block_id}"),
-            ]
+            ],
         ]
     )
 
@@ -150,8 +168,11 @@ def build_keywords_keyboard(
     for kw in page_items:
         state_icon = "✅" if kw.enabled else "⏸"
         scope_label = "仅标题" if kw.match_scope == "title" else "全文"
-        type_prefix = "RE:" if kw.match_type == "regex" else ""
-        label = _short(f"{type_prefix}{kw.keyword}", 14)
+        if kw.name:
+            label = _short(kw.name, 14)
+        else:
+            type_prefix = "RE:" if kw.match_type == "regex" else ""
+            label = _short(f"{type_prefix}{kw.keyword}", 14)
         rows.append(
             [
                 InlineKeyboardButton(
@@ -196,9 +217,12 @@ def build_blocks_keyboard(
 
     rows: list[list[InlineKeyboardButton]] = []
     for blk in page_items:
-        prefix = "RE:" if blk.match_type == "regex" else ""
         scope_label = "仅标题" if blk.match_scope == "title" else "全文"
-        label = _short(f"{prefix}{blk.keyword}", 15)
+        if blk.name:
+            label = _short(blk.name, 15)
+        else:
+            prefix = "RE:" if blk.match_type == "regex" else ""
+            label = _short(f"{prefix}{blk.keyword}", 15)
         rows.append(
             [
                 InlineKeyboardButton(

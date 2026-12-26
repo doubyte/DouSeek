@@ -186,6 +186,9 @@ def find_highlight_spans(
 
 
 def format_rule_display(record) -> str:
+    name = (getattr(record, "name", "") or "").strip()
+    if name:
+        return name
     match_type = _infer_match_type(record)
     if match_type == "regex":
         return f"/{record.keyword}/"
@@ -349,6 +352,54 @@ def extract_matched_labels(
         _add(label)
 
     return labels
+
+
+def format_primary_match_label(
+    *,
+    title: str,
+    full_text: str,
+    matched_rules: Sequence,
+    extra_labels: Sequence[str] = (),
+    timeout_seconds: float = 0.05,
+    max_term_length: int = 24,
+) -> str:
+    """Format the primary match label for notifications (first matched rule wins).
+
+    - Named rule:   '规则名 · 命中词' (or '规则名' if term duplicates name / unavailable)
+    - Unnamed rule: '命中词' (no '·' separator)
+    - Author only:  '作者:xxx'
+    """
+    if matched_rules:
+        primary = matched_rules[0]
+        if isinstance(primary, str):
+            return primary.strip()
+
+        rule_name = (getattr(primary, "name", "") or "").strip()
+        match_type = _infer_match_type(primary)
+        if match_type == "regex":
+            scope = getattr(primary, "match_scope", "all") or "all"
+            terms = extract_regex_matched_terms(
+                primary.keyword,
+                title=title,
+                full_text=full_text,
+                match_scope=scope,
+                timeout_seconds=timeout_seconds,
+                max_term_length=max_term_length,
+            )
+            term_text = "、".join(terms)
+        else:
+            term_text = (getattr(primary, "keyword", "") or "").strip()
+
+        if rule_name:
+            if term_text and term_text.lower() != rule_name.lower():
+                return f"{rule_name} · {term_text}"
+            return rule_name
+        if term_text:
+            return term_text
+        return "正则命中"
+
+    cleaned_extras = [label.strip() for label in extra_labels if label and label.strip()]
+    return "、".join(cleaned_extras)
 
 
 @dataclass(slots=True)

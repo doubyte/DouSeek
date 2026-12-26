@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from app.matcher import extract_matched_labels, find_highlight_spans
+from app.matcher import find_highlight_spans, format_primary_match_label
 from app.utils import escape_html
 
 
@@ -49,24 +49,23 @@ class MessageFormatter:
         show_author: bool = False,
         show_summary: bool = False,
     ) -> str:
-        labels = (
-            list(matched_labels)
-            if matched_labels is not None
-            else extract_matched_labels(
+        if matched_labels is not None:
+            matched_raw = "、".join(label.strip() for label in matched_labels if label and label.strip())
+        else:
+            matched_raw = format_primary_match_label(
                 title=title,
                 full_text=full_text or title,
                 matched_rules=matched_rules,
                 extra_labels=extra_labels,
                 timeout_seconds=self.regex_timeout_seconds,
             )
-        )
         title_text = escape_html(title)
         link_text = escape_html(link)
         category_text = escape_html(category_name)
 
         lines = [f'<a href="{link_text}">{title_text}</a>']
-        if labels:
-            matched_text = escape_html("、".join(labels))
+        if matched_raw:
+            matched_text = escape_html(matched_raw)
             lines.append(f"⚡️⚡️⚡️ 关键词：{matched_text}")
 
         meta_parts = [f"🏷️🏷️🏷️ 版 块：<u>{category_text}</u>"]

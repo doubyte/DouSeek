@@ -35,6 +35,7 @@ from app.utils import (
     format_iso_datetime,
     normalize_quiet_hours,
     parse_interactive_rule_input,
+    split_named_rule_input,
 )
 
 logger = logging.getLogger(__name__)
@@ -71,13 +72,15 @@ HELP_TEXT = """
 /keywords - 按钮管理规则（开关 / 仅标题切换 / 删除）
 /addkw <关键词> - 快速添加普通关键词（逗号分隔可批量添加）
 /combo <词1,词2> - 添加组合词（全部命中才推）
-/regex <表达式> - 添加正则规则，如 /regex dmit.*(36\\.9|eb)
+/regex <表达式> - 添加正则规则（可选命名：/regex 名称 :: 表达式）
+/rename <ID> <名称|clear> - 给监控规则命名或清空名称
 /on <ID> / /off <ID> / /delkw <ID> - 开关或删除规则
 
 🚫 屏蔽与作者规则：
 /blocks - 按钮管理或新增屏蔽规则（支持切换仅标题/全文）
 /block <词1,词2> - 添加普通屏蔽词
-/blockre <表达式> - 添加正则屏蔽，如 /blockre 求购|收一台
+/blockre <表达式> - 添加正则屏蔽（可选命名：/blockre 名称 :: 表达式）
+/renameblock <ID> <名称|clear> - 给屏蔽规则命名或清空名称
 /delblock <ID> - 删除屏蔽规则
 /followauthor <作者> - 关注指定作者（发帖即推）
 /blockauthor <作者> - 屏蔽指定作者
@@ -110,8 +113,10 @@ BOT_COMMANDS: list[BotCommand] = [
     BotCommand("keywords", "查看或新增关键词"),
     BotCommand("combo", "添加组合关键词"),
     BotCommand("regex", "添加正则监控规则"),
+    BotCommand("rename", "给监控规则命名"),
     BotCommand("block", "添加屏蔽词"),
     BotCommand("blockre", "添加正则屏蔽规则"),
+    BotCommand("renameblock", "给屏蔽规则命名"),
     BotCommand("blocks", "查看管理屏蔽词"),
     BotCommand("test", "测试文本命中情况"),
     BotCommand("scope", "选择监控版块"),
@@ -213,7 +218,7 @@ def _render_blocks_page_text(
     for idx, blk in enumerate(page_items, start=start + 1):
         kind = "正则" if blk.match_type == "regex" else "普通"
         scope = "仅标题" if blk.match_scope == "title" else "全文"
-        display = f"/{blk.keyword}/" if blk.match_type == "regex" else blk.keyword
+        display = format_rule_display(blk)
         lines.append(
             f"{idx}. {display}（ID:{blk.id} | {kind} | {scope}）拦截 {blk.hit_count} 次"
         )
@@ -376,15 +381,27 @@ class BotHandlers:
     def _format_rule_added_text(record: KeywordRecord) -> str:
         kind = _rule_type_label(record)
         scope_text = "仅匹配标题" if record.match_scope == "title" else "标题 + 全文"
-        display = format_rule_display(record)
-        return f"✅ 已添加{kind}规则：{display}\nID：{record.id} | 范围：{scope_text}"
+        raw_display = f"/{record.keyword}/" if record.match_type == "regex" else record.keyword
+        if record.name:
+            return (
+                f"✅ 已添加{kind}规则：{record.name}\n"
+                f"规则：{raw_display}\n"
+                f"ID：{record.id} | 范围：{scope_text}"
+            )
+        return f"✅ 已添加{kind}规则：{raw_display}\nID：{record.id} | 范围：{scope_text}"
 
     @staticmethod
     def _format_block_added_text(record) -> str:
         kind = "正则屏蔽" if record.match_type == "regex" else "屏蔽词"
         scope_text = "仅匹配标题" if record.match_scope == "title" else "标题 + 全文"
-        display = f"/{record.keyword}/" if record.match_type == "regex" else record.keyword
-        return f"✅ 已添加{kind}：{display}\nID：{record.id} | 范围：{scope_text}"
+        raw_display = f"/{record.keyword}/" if record.match_type == "regex" else record.keyword
+        if record.name:
+            return (
+                f"✅ 已添加{kind}：{record.name}\n"
+                f"规则：{raw_display}\n"
+                f"ID：{record.id} | 范围：{scope_text}"
+            )
+        return f"✅ 已添加{kind}：{raw_display}\nID：{record.id} | 范围：{scope_text}"
 
     async def _send_new_rule_panel(self, message, context: ContextTypes.DEFAULT_TYPE) -> None:
         self._clear_input_modes(context)
@@ -533,9 +550,14 @@ class BotHandlers:
         tg_user_id: int,
         pattern: str,
         scope: str,
+        *,
+        name: str = "",
     ) -> bool:
         if not update.effective_message:
             return False
+        if not name:
+            parsed_name, parsed_pattern = split_named_rule_input(pattern)
+            name, pattern = parsed_name, parsed_pattern
         valid, err = validate_regex(pattern, max_length=self.settings.max_regex_length)
         if not valid:
             await update.effective_message.reply_text(
@@ -555,6 +577,7 @@ class BotHandlers:
             pattern,
             match_type="regex",
             match_scope=scope,
+            name=name,
         )
         if not success or record is None:
             await update.effective_message.reply_text("这条正则规则已经存在了，无需重复添加。")
@@ -562,7 +585,11 @@ class BotHandlers:
 
         await update.effective_message.reply_text(
             self._format_rule_added_text(record),
-            reply_markup=build_rule_added_keyboard(record.id, record.match_scope),
+            reply_markup=build_rule_added_keyboard(
+                record.id,
+                record.match_scope,
+                has_name=bool(record.name),
+            ),
         )
         return True
 
@@ -661,7 +688,8 @@ class BotHandlers:
             }
             await update.effective_message.reply_text(
                 f"🧩 请输入正则表达式（范围：{self._scope_label(scope)}，默认忽略大小写）\n"
-                "直接发送表达式内容即可，例如：dmit.*(36\\.9|eb) 或 ^(出|出售).*瓦工\n"
+                "直接发送表达式内容即可，例如：dmit.*(36\\.9|eb)\n"
+                "可选顺手命名：北美家宽运营商 :: verizon|cox\n"
                 "（发送「取消」退出）"
             )
             return
@@ -706,6 +734,56 @@ class BotHandlers:
             return
         deleted = await self.db.delete_keyword(update.effective_user.id, int(payload))
         await update.effective_message.reply_text("已删除。" if deleted else "没有找到这个关键词 ID。")
+
+    async def rename(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if await self.ensure_user(update) is None:
+            return
+        if not update.effective_message or not update.effective_user:
+            return
+        payload = update.effective_message.text.partition(" ")[2].strip()
+        id_part, _, name_part = payload.partition(" ")
+        name_part = name_part.strip()
+        if not id_part.isdigit() or not name_part:
+            await update.effective_message.reply_text(
+                "请用：/rename <规则ID> <名称>\n"
+                "例如：/rename 1 北美家宽运营商\n"
+                "清空名称：/rename 1 clear"
+            )
+            return
+        new_name = "" if name_part.lower() in {"clear", "none", "-", "清空"} else name_part
+        ok = await self.db.set_keyword_name(update.effective_user.id, int(id_part), new_name)
+        if not ok:
+            await update.effective_message.reply_text("没有找到这个监控规则 ID。")
+            return
+        if new_name:
+            await update.effective_message.reply_text(f"✅ 已将规则 #{id_part} 命名为：{new_name[:40]}")
+        else:
+            await update.effective_message.reply_text(f"✅ 已清空规则 #{id_part} 的名称。")
+
+    async def renameblock(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if await self.ensure_user(update) is None:
+            return
+        if not update.effective_message or not update.effective_user:
+            return
+        payload = update.effective_message.text.partition(" ")[2].strip()
+        id_part, _, name_part = payload.partition(" ")
+        name_part = name_part.strip()
+        if not id_part.isdigit() or not name_part:
+            await update.effective_message.reply_text(
+                "请用：/renameblock <屏蔽规则ID> <名称>\n"
+                "例如：/renameblock 1 屏蔽求购\n"
+                "清空名称：/renameblock 1 clear"
+            )
+            return
+        new_name = "" if name_part.lower() in {"clear", "none", "-", "清空"} else name_part
+        ok = await self.db.set_block_name(update.effective_user.id, int(id_part), new_name)
+        if not ok:
+            await update.effective_message.reply_text("没有找到这个屏蔽规则 ID。")
+            return
+        if new_name:
+            await update.effective_message.reply_text(f"✅ 已将屏蔽规则 #{id_part} 命名为：{new_name[:40]}")
+        else:
+            await update.effective_message.reply_text(f"✅ 已清空屏蔽规则 #{id_part} 的名称。")
 
     async def kw_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         query = update.callback_query
@@ -811,9 +889,8 @@ class BotHandlers:
                     f"🧩 请输入正则表达式（范围：{scope_text}，默认忽略大小写）\n"
                     "直接发送表达式内容即可，无需任何前缀，例如：\n"
                     "• dmit.*(36\\.9|eb)\n"
-                    "• ^(出|出售).*瓦工\n"
-                    "• dmit(?!.*求购)\n"
-                    "（发「取消」退出）"
+                    "• 可选顺手命名：北美家宽运营商 :: verizon|cox\n"
+                    "（不填名称也可添加后点「🏷 命名」按钮，发「取消」退出）"
                 )
             await query.answer()
             await query.edit_message_text(prompt)
@@ -840,6 +917,22 @@ class BotHandlers:
                 await query.message.reply_text(TEST_RULE_PROMPT)
             return
 
+        if action == "rename" and len(parts) == 3 and parts[2].isdigit():
+            kw_id = int(parts[2])
+            record = await self.db.get_keyword_by_id(tg_user_id, kw_id)
+            if record is None:
+                await query.answer("该规则已不存在", show_alert=True)
+                return
+            self._clear_input_modes(context)
+            context.user_data["input_mode"] = {"kind": "rename_kw", "rule_id": kw_id}
+            await query.answer()
+            if query.message:
+                await query.message.reply_text(
+                    f"🏷 请发送规则 #{kw_id} 的名称（例如：北美家宽运营商）\n"
+                    "发送「清空」可移除名称，发送「取消」退出。"
+                )
+            return
+
         if action == "scope" and len(parts) == 3 and parts[2].isdigit():
             kw_id = int(parts[2])
             new_scope = await self.db.toggle_keyword_scope(tg_user_id, kw_id)
@@ -851,7 +944,11 @@ class BotHandlers:
             if record is not None:
                 await query.edit_message_text(
                     self._format_rule_added_text(record),
-                    reply_markup=build_rule_added_keyboard(record.id, record.match_scope),
+                    reply_markup=build_rule_added_keyboard(
+                        record.id,
+                        record.match_scope,
+                        has_name=bool(record.name),
+                    ),
                 )
             return
 
@@ -947,9 +1044,14 @@ class BotHandlers:
         tg_user_id: int,
         pattern: str,
         scope: str,
+        *,
+        name: str = "",
     ) -> bool:
         if not update.effective_message:
             return False
+        if not name:
+            parsed_name, parsed_pattern = split_named_rule_input(pattern)
+            name, pattern = parsed_name, parsed_pattern
         valid, err = validate_regex(pattern, max_length=self.settings.max_regex_length)
         if not valid:
             await update.effective_message.reply_text(
@@ -969,13 +1071,18 @@ class BotHandlers:
             pattern,
             match_type="regex",
             match_scope=scope,
+            name=name,
         )
         if not success or record is None:
             await update.effective_message.reply_text("这条正则屏蔽规则已经存在了。")
             return True
         await update.effective_message.reply_text(
             self._format_block_added_text(record),
-            reply_markup=build_block_added_keyboard(record.id, record.match_scope),
+            reply_markup=build_block_added_keyboard(
+                record.id,
+                record.match_scope,
+                has_name=bool(record.name),
+            ),
         )
         return True
 
@@ -1137,8 +1244,9 @@ class BotHandlers:
             else:
                 prompt = (
                     f"🧩 请输入正则屏蔽表达式（范围：{scope_text}，默认忽略大小写）\n"
-                    "直接发送表达式内容即可，无需任何前缀，例如：求购|收一台|蹲一个\n"
-                    "（发「取消」退出）"
+                    "直接发送表达式内容即可，例如：求购|收一台|蹲一个\n"
+                    "可选顺手命名：屏蔽求购 :: 求购|收一台|蹲一个\n"
+                    "（不填名称也可添加后点「🏷 命名」按钮，发「取消」退出）"
                 )
             await query.answer()
             await query.edit_message_text(prompt)
@@ -1165,6 +1273,22 @@ class BotHandlers:
                 await query.message.reply_text(TEST_RULE_PROMPT)
             return
 
+        if action == "rename" and len(parts) == 3 and parts[2].isdigit():
+            blk_id = int(parts[2])
+            record = await self.db.get_block_by_id(tg_user_id, blk_id)
+            if record is None:
+                await query.answer("该屏蔽规则已不存在", show_alert=True)
+                return
+            self._clear_input_modes(context)
+            context.user_data["input_mode"] = {"kind": "rename_blk", "rule_id": blk_id}
+            await query.answer()
+            if query.message:
+                await query.message.reply_text(
+                    f"🏷 请发送屏蔽规则 #{blk_id} 的名称（例如：屏蔽求购）\n"
+                    "发送「清空」可移除名称，发送「取消」退出。"
+                )
+            return
+
         if action == "scope" and len(parts) == 3 and parts[2].isdigit():
             blk_id = int(parts[2])
             new_scope = await self.db.toggle_block_scope(tg_user_id, blk_id)
@@ -1176,7 +1300,11 @@ class BotHandlers:
             if record is not None:
                 await query.edit_message_text(
                     self._format_block_added_text(record),
-                    reply_markup=build_block_added_keyboard(record.id, record.match_scope),
+                    reply_markup=build_block_added_keyboard(
+                        record.id,
+                        record.match_scope,
+                        has_name=bool(record.name),
+                    ),
                 )
             return
 
@@ -1703,6 +1831,7 @@ class BotHandlers:
             kw_str = str(item.get("keyword", "")).strip()
             mtype = str(item.get("match_type", "plain"))
             mscope = str(item.get("match_scope", "all"))
+            rule_name = str(item.get("name") or "").strip()
             req_terms = item.get("required_terms")
             if mtype == "regex":
                 ok, _ = validate_regex(kw_str, max_length=self.settings.max_regex_length)
@@ -1715,6 +1844,7 @@ class BotHandlers:
                 required_terms=req_terms if isinstance(req_terms, list) else None,
                 match_type=mtype if mtype in {"plain", "combo", "regex"} else "plain",
                 match_scope=mscope,
+                name=rule_name,
             )
             if created and rec:
                 current_kw += 1
@@ -1722,6 +1852,8 @@ class BotHandlers:
                 if item.get("enabled") is False:
                     await self.db.set_keyword_enabled(tg_user_id, rec.id, False)
             else:
+                if rec and rule_name and rec.name != rule_name:
+                    await self.db.set_keyword_name(tg_user_id, rec.id, rule_name)
                 skipped_kw += 1
 
         # Block keywords
@@ -1732,19 +1864,23 @@ class BotHandlers:
             kw_str = str(item.get("keyword", "")).strip()
             mtype = str(item.get("match_type", "plain"))
             mscope = str(item.get("match_scope", "all"))
+            rule_name = str(item.get("name") or "").strip()
             if mtype == "regex":
                 ok, _ = validate_regex(kw_str, max_length=self.settings.max_regex_length)
                 if not ok:
                     continue
-            created, _ = await self.db.add_block_keyword(
+            created, rec = await self.db.add_block_keyword(
                 tg_user_id,
                 kw_str,
                 match_type=mtype,
                 match_scope=mscope,
+                name=rule_name,
             )
             if created:
                 current_blk += 1
                 added_blk += 1
+            elif rec and rule_name and rec.name != rule_name:
+                await self.db.set_block_name(tg_user_id, rec.id, rule_name)
 
         # Author rules
         for item in data.get("author_rules", []) or []:
@@ -1929,6 +2065,36 @@ class BotHandlers:
                     self._clear_input_modes(context)
                 return
 
+            if kind == "rename_kw":
+                rule_id = int(mode.get("rule_id", 0))
+                self._clear_input_modes(context)
+                new_name = "" if text.lower() in {"clear", "none", "-", "清空"} else text
+                ok = await self.db.set_keyword_name(update.effective_user.id, rule_id, new_name)
+                if not ok:
+                    await update.effective_message.reply_text("该监控规则已不存在。")
+                elif new_name:
+                    await update.effective_message.reply_text(
+                        f"✅ 已将监控规则 #{rule_id} 命名为：{new_name[:40]}"
+                    )
+                else:
+                    await update.effective_message.reply_text(f"✅ 已清空监控规则 #{rule_id} 的名称。")
+                return
+
+            if kind == "rename_blk":
+                rule_id = int(mode.get("rule_id", 0))
+                self._clear_input_modes(context)
+                new_name = "" if text.lower() in {"clear", "none", "-", "清空"} else text
+                ok = await self.db.set_block_name(update.effective_user.id, rule_id, new_name)
+                if not ok:
+                    await update.effective_message.reply_text("该屏蔽规则已不存在。")
+                elif new_name:
+                    await update.effective_message.reply_text(
+                        f"✅ 已将屏蔽规则 #{rule_id} 命名为：{new_name[:40]}"
+                    )
+                else:
+                    await update.effective_message.reply_text(f"✅ 已清空屏蔽规则 #{rule_id} 的名称。")
+                return
+
             if kind == "test":
                 self._clear_input_modes(context)
                 await self._run_rule_test(update, update.effective_user.id, text)
@@ -1953,11 +2119,13 @@ def build_application(settings: Settings, db: Database) -> Application:
     application.add_handler(CommandHandler("addkw", handlers.addkw))
     application.add_handler(CommandHandler("combo", handlers.combo))
     application.add_handler(CommandHandler("regex", handlers.regex_cmd))
+    application.add_handler(CommandHandler("rename", handlers.rename))
     application.add_handler(CommandHandler("on", handlers.on))
     application.add_handler(CommandHandler("off", handlers.off))
     application.add_handler(CommandHandler("delkw", handlers.delkw))
     application.add_handler(CommandHandler("block", handlers.block))
     application.add_handler(CommandHandler("blockre", handlers.blockre))
+    application.add_handler(CommandHandler("renameblock", handlers.renameblock))
     application.add_handler(CommandHandler("blocks", handlers.blocks))
     application.add_handler(CommandHandler("delblock", handlers.delblock))
     application.add_handler(CommandHandler("followauthor", handlers.followauthor))

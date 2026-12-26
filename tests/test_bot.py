@@ -76,8 +76,8 @@ async def test_export_import_roundtrip_and_keyboards(tmp_path: Path):
     await db.add_keyword(
         1001, "dmit + eb", required_terms=["dmit", "eb"], match_type="combo", match_scope="title"
     )
-    await db.add_keyword(1001, r"dmit.*36\.9", match_type="regex", match_scope="title")
-    await db.add_block_keyword(1001, r"求购|收", match_type="regex", match_scope="title")
+    await db.add_keyword(1001, r"dmit.*36\.9", match_type="regex", match_scope="title", name="DMIT特价")
+    await db.add_block_keyword(1001, r"求购|收", match_type="regex", match_scope="title", name="屏蔽求购")
     await db.add_author_rule(1001, "boss", "follow")
 
     exported = await db.export_user_config(1001)
@@ -105,9 +105,11 @@ async def test_export_import_roundtrip_and_keyboards(tmp_path: Path):
     assert b_settings.quiet_hours == "01:00-07:00"
     assert b_settings.show_summary is False
 
-    # Verify keyboards build cleanly
+    # Verify keyboards build cleanly and named rules preserved across export/import
     b_kws = await db.list_keywords_by_tg_user(2002)
     b_blks = await db.list_block_keywords_by_tg_user(2002)
+    assert any(k.name == "DMIT特价" for k in b_kws)
+    assert any(b.name == "屏蔽求购" for b in b_blks)
     b_tgts = await db.list_targets_by_tg_user(2002)
     assert build_category_keyboard({"trade"}) is not None
     assert build_keywords_keyboard(b_kws, page=1)[0] is not None
@@ -193,12 +195,12 @@ async def test_interactive_regex_wizard_and_post_add_actions(tmp_path: Path):
     assert "input_mode" in user_data
     assert "语法错误" in replies[-1][0]
 
-    # 3. Send pure regex without any prefix -> should succeed with post-add quick keyboard
+    # 3. Send named regex via 'name :: pattern' shortcut -> should succeed with name stored
     await handlers.handle_text_message(
         SimpleNamespace(
             effective_user=fake_user,
             effective_chat=fake_chat,
-            effective_message=FakeMessage(r"dmit.*(36\.9|eb)"),
+            effective_message=FakeMessage(r"DMIT特价 :: dmit.*(36\.9|eb)"),
         ),  # type: ignore[arg-type]
         context,  # type: ignore[arg-type]
     )
@@ -207,7 +209,30 @@ async def test_interactive_regex_wizard_and_post_add_actions(tmp_path: Path):
     assert len(kws) == 1
     assert kws[0].match_type == "regex"
     assert kws[0].match_scope == "title"
+    assert kws[0].name == "DMIT特价"
     assert replies[-1][1] is not None  # quick action buttons attached
+
+    # 3b. Rename via post-add '🏷 改名称' callback + text reply
+    await handlers.addedkw_callback(
+        SimpleNamespace(
+            callback_query=FakeQuery(f"addedkw:rename:{kws[0].id}"),
+            effective_user=fake_user,
+            effective_chat=fake_chat,
+            effective_message=None,
+        ),  # type: ignore[arg-type]
+        context,  # type: ignore[arg-type]
+    )
+    assert user_data["input_mode"] == {"kind": "rename_kw", "rule_id": kws[0].id}
+    await handlers.handle_text_message(
+        SimpleNamespace(
+            effective_user=fake_user,
+            effective_chat=fake_chat,
+            effective_message=FakeMessage("大妈LAX特价"),
+        ),  # type: ignore[arg-type]
+        context,  # type: ignore[arg-type]
+    )
+    kw_renamed = await db.get_keyword_by_id(3003, kws[0].id)
+    assert kw_renamed is not None and kw_renamed.name == "大妈LAX特价"
 
     # 4. Toggle scope via post-add button, then undo via post-add button
     await handlers.addedkw_callback(

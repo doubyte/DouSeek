@@ -43,6 +43,7 @@ class KeywordRecord:
     enabled: bool
     hit_count: int
     last_hit_at: str | None
+    name: str = ""
 
 
 @dataclass(slots=True)
@@ -55,6 +56,7 @@ class BlockKeywordRecord:
     match_scope: str
     hit_count: int
     last_hit_at: str | None
+    name: str = ""
 
 
 @dataclass(slots=True)
@@ -163,6 +165,7 @@ class Database:
                     required_keywords TEXT NOT NULL DEFAULT '',
                     match_type TEXT NOT NULL DEFAULT 'plain',
                     match_scope TEXT NOT NULL DEFAULT 'all',
+                    name TEXT NOT NULL DEFAULT '',
                     enabled INTEGER NOT NULL DEFAULT 1,
                     hit_count INTEGER NOT NULL DEFAULT 0,
                     last_hit_at TEXT,
@@ -179,6 +182,7 @@ class Database:
                     normalized_keyword TEXT NOT NULL,
                     match_type TEXT NOT NULL DEFAULT 'plain',
                     match_scope TEXT NOT NULL DEFAULT 'all',
+                    name TEXT NOT NULL DEFAULT '',
                     hit_count INTEGER NOT NULL DEFAULT 0,
                     last_hit_at TEXT,
                     created_at TEXT NOT NULL,
@@ -264,6 +268,10 @@ class Database:
             await db.execute(
                 "ALTER TABLE keywords ADD COLUMN match_scope TEXT NOT NULL DEFAULT 'all'"
             )
+        if "name" not in kw_cols:
+            await db.execute(
+                "ALTER TABLE keywords ADD COLUMN name TEXT NOT NULL DEFAULT ''"
+            )
 
         # block_keywords migrations
         cursor = await db.execute("PRAGMA table_info(block_keywords)")
@@ -275,6 +283,10 @@ class Database:
         if "match_scope" not in blk_cols:
             await db.execute(
                 "ALTER TABLE block_keywords ADD COLUMN match_scope TEXT NOT NULL DEFAULT 'all'"
+            )
+        if "name" not in blk_cols:
+            await db.execute(
+                "ALTER TABLE block_keywords ADD COLUMN name TEXT NOT NULL DEFAULT ''"
             )
 
         # user_settings migrations
@@ -614,9 +626,11 @@ class Database:
         required_terms: list[str] | None = None,
         match_type: str | None = None,
         match_scope: str = "all",
+        name: str = "",
     ) -> tuple[bool, KeywordRecord | None]:
         cleaned_scope = "title" if match_scope == "title" else "all"
         cleaned_keyword = keyword.strip()
+        cleaned_name = name.strip()[:40]
         if not cleaned_keyword:
             return False, None
 
@@ -661,9 +675,9 @@ class Database:
                 """
                 INSERT OR IGNORE INTO keywords (
                     user_id, keyword, normalized_keyword, required_keywords,
-                    match_type, match_scope, enabled, hit_count, last_hit_at, created_at, updated_at
+                    match_type, match_scope, name, enabled, hit_count, last_hit_at, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, 1, 0, NULL, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, NULL, ?, ?)
                 """,
                 (
                     user_id,
@@ -672,6 +686,7 @@ class Database:
                     required_keywords,
                     resolved_type,
                     cleaned_scope,
+                    cleaned_name,
                     now,
                     now,
                 ),
@@ -681,7 +696,7 @@ class Database:
             cursor = await db.execute(
                 """
                 SELECT id, user_id, keyword, normalized_keyword, required_keywords,
-                       match_type, match_scope, enabled, hit_count, last_hit_at
+                       match_type, match_scope, enabled, hit_count, last_hit_at, name
                 FROM keywords
                 WHERE user_id = ? AND normalized_keyword = ?
                 """,
@@ -703,6 +718,21 @@ class Database:
             enabled=bool(row[7]),
             hit_count=row[8],
             last_hit_at=row[9],
+            name=row[10] or "",
+        )
+
+    @staticmethod
+    def _row_to_block(row) -> BlockKeywordRecord:
+        return BlockKeywordRecord(
+            id=row[0],
+            user_id=row[1],
+            keyword=row[2],
+            normalized_keyword=row[3],
+            match_type=row[4],
+            match_scope=row[5],
+            hit_count=row[6],
+            last_hit_at=row[7],
+            name=row[8] or "",
         )
 
     async def list_keywords_by_tg_user(self, tg_user_id: int) -> list[KeywordRecord]:
@@ -711,7 +741,7 @@ class Database:
             cursor = await db.execute(
                 """
                 SELECT k.id, k.user_id, k.keyword, k.normalized_keyword, k.required_keywords,
-                       k.match_type, k.match_scope, k.enabled, k.hit_count, k.last_hit_at
+                       k.match_type, k.match_scope, k.enabled, k.hit_count, k.last_hit_at, k.name
                 FROM keywords k
                 JOIN users u ON u.id = k.user_id
                 WHERE u.tg_user_id = ?
@@ -783,13 +813,29 @@ class Database:
             await db.commit()
             return new_scope
 
+    async def set_keyword_name(self, tg_user_id: int, keyword_id: int, name: str) -> bool:
+        cleaned = name.strip()[:40]
+        async with self._lock:
+            db = await self._ensure_conn()
+            cursor = await db.execute(
+                """
+                UPDATE keywords
+                SET name = ?, updated_at = ?
+                WHERE id = ?
+                  AND user_id = (SELECT id FROM users WHERE tg_user_id = ?)
+                """,
+                (cleaned, utc_now_iso(), keyword_id, tg_user_id),
+            )
+            await db.commit()
+            return cursor.rowcount > 0
+
     async def get_keyword_by_id(self, tg_user_id: int, keyword_id: int) -> KeywordRecord | None:
         async with self._lock:
             db = await self._ensure_conn()
             cursor = await db.execute(
                 """
                 SELECT k.id, k.user_id, k.keyword, k.normalized_keyword, k.required_keywords,
-                       k.match_type, k.match_scope, k.enabled, k.hit_count, k.last_hit_at
+                       k.match_type, k.match_scope, k.enabled, k.hit_count, k.last_hit_at, k.name
                 FROM keywords k
                 JOIN users u ON u.id = k.user_id
                 WHERE k.id = ? AND u.tg_user_id = ?
@@ -837,8 +883,10 @@ class Database:
         *,
         match_type: str = "plain",
         match_scope: str = "all",
+        name: str = "",
     ) -> tuple[bool, BlockKeywordRecord | None]:
         cleaned = keyword.strip()
+        cleaned_name = name.strip()[:40]
         if not cleaned:
             return False, None
         resolved_type = "regex" if match_type == "regex" else "plain"
@@ -859,26 +907,26 @@ class Database:
             cursor = await db.execute(
                 """
                 INSERT OR IGNORE INTO block_keywords (
-                    user_id, keyword, normalized_keyword, match_type, match_scope,
+                    user_id, keyword, normalized_keyword, match_type, match_scope, name,
                     hit_count, last_hit_at, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)
                 """,
-                (user_id, cleaned, normalized, resolved_type, cleaned_scope, now, now),
+                (user_id, cleaned, normalized, resolved_type, cleaned_scope, cleaned_name, now, now),
             )
             inserted = cursor.rowcount > 0
             await db.commit()
             cursor = await db.execute(
                 """
                 SELECT id, user_id, keyword, normalized_keyword, match_type,
-                       match_scope, hit_count, last_hit_at
+                       match_scope, hit_count, last_hit_at, name
                 FROM block_keywords
                 WHERE user_id = ? AND normalized_keyword = ?
                 """,
                 (user_id, normalized),
             )
             blk_row = await cursor.fetchone()
-        return inserted, BlockKeywordRecord(*blk_row) if blk_row else None
+        return inserted, self._row_to_block(blk_row) if blk_row else None
 
     async def list_block_keywords_by_tg_user(self, tg_user_id: int) -> list[BlockKeywordRecord]:
         async with self._lock:
@@ -886,7 +934,7 @@ class Database:
             cursor = await db.execute(
                 """
                 SELECT b.id, b.user_id, b.keyword, b.normalized_keyword, b.match_type,
-                       b.match_scope, b.hit_count, b.last_hit_at
+                       b.match_scope, b.hit_count, b.last_hit_at, b.name
                 FROM block_keywords b
                 JOIN users u ON u.id = b.user_id
                 WHERE u.tg_user_id = ?
@@ -895,7 +943,23 @@ class Database:
                 (tg_user_id,),
             )
             rows = await cursor.fetchall()
-        return [BlockKeywordRecord(*row) for row in rows]
+        return [self._row_to_block(row) for row in rows]
+
+    async def set_block_name(self, tg_user_id: int, block_keyword_id: int, name: str) -> bool:
+        cleaned = name.strip()[:40]
+        async with self._lock:
+            db = await self._ensure_conn()
+            cursor = await db.execute(
+                """
+                UPDATE block_keywords
+                SET name = ?, updated_at = ?
+                WHERE id = ?
+                  AND user_id = (SELECT id FROM users WHERE tg_user_id = ?)
+                """,
+                (cleaned, utc_now_iso(), block_keyword_id, tg_user_id),
+            )
+            await db.commit()
+            return cursor.rowcount > 0
 
     async def delete_block_keyword(self, tg_user_id: int, block_keyword_id: int) -> bool:
         async with self._lock:
@@ -919,7 +983,7 @@ class Database:
             cursor = await db.execute(
                 """
                 SELECT b.id, b.user_id, b.keyword, b.normalized_keyword, b.match_type,
-                       b.match_scope, b.hit_count, b.last_hit_at
+                       b.match_scope, b.hit_count, b.last_hit_at, b.name
                 FROM block_keywords b
                 JOIN users u ON u.id = b.user_id
                 WHERE b.id = ? AND u.tg_user_id = ?
@@ -927,7 +991,7 @@ class Database:
                 (block_keyword_id, tg_user_id),
             )
             row = await cursor.fetchone()
-        return BlockKeywordRecord(*row) if row else None
+        return self._row_to_block(row) if row else None
 
     async def toggle_block_scope(self, tg_user_id: int, block_keyword_id: int) -> str | None:
         async with self._lock:
@@ -1380,7 +1444,7 @@ class Database:
                 cursor = await db.execute(
                     """
                     SELECT id, user_id, keyword, normalized_keyword, required_keywords,
-                           match_type, match_scope, enabled, hit_count, last_hit_at
+                           match_type, match_scope, enabled, hit_count, last_hit_at, name
                     FROM keywords
                     WHERE user_id = ? AND enabled = 1
                     ORDER BY id ASC
@@ -1408,7 +1472,7 @@ class Database:
                 cursor = await db.execute(
                     """
                     SELECT id, user_id, keyword, normalized_keyword, match_type,
-                           match_scope, hit_count, last_hit_at
+                           match_scope, hit_count, last_hit_at, name
                     FROM block_keywords
                     WHERE user_id = ?
                     ORDER BY id ASC
@@ -1435,7 +1499,7 @@ class Database:
                         user=user,
                         settings=settings,
                         keywords=[self._row_to_keyword(item) for item in keyword_rows],
-                        block_keywords=[BlockKeywordRecord(*item) for item in block_rows],
+                        block_keywords=[self._row_to_block(item) for item in block_rows],
                         author_rules=author_rules,
                         targets=[
                             TargetRecord(t[0], t[1], t[2], t[3], t[4], bool(t[5]))
@@ -1464,10 +1528,11 @@ class Database:
             "exported_at": utc_now_iso(),
             "categories": categories,
             "quiet_hours": settings.quiet_hours if settings else "",
-            "show_summary": settings.show_summary if settings else True,
-            "show_author": settings.show_author if settings else True,
+            "show_summary": settings.show_summary if settings else False,
+            "show_author": settings.show_author if settings else False,
             "keywords": [
                 {
+                    **({"name": kw.name} if kw.name else {}),
                     "keyword": kw.keyword,
                     "match_type": kw.match_type,
                     "match_scope": kw.match_scope,
@@ -1482,6 +1547,7 @@ class Database:
             ],
             "block_keywords": [
                 {
+                    **({"name": blk.name} if blk.name else {}),
                     "keyword": blk.keyword,
                     "match_type": blk.match_type,
                     "match_scope": blk.match_scope,
