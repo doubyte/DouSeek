@@ -140,7 +140,12 @@ async def test_poller_regex_block_author_and_retry(tmp_path: Path):
     # e1 matched regex, e2 blocked by blockre, e3 matched followed author, e4 blocked by author
     assert len(bot.sent) == 2
     texts = [m["text"] for m in bot.sent]
-    assert any("出售 <u>DMIT LAX Pro</u>" in t for t in texts)
+    assert any(
+        '<a href="https://www.nodeseek.com/post-1-1">出售 DMIT LAX Pro</a>' in t
+        and "⚡️⚡️⚡️ 关键词：DMIT LAX Pro" in t
+        and "dmit.*(eb|pro)" not in t
+        for t in texts
+    )
     assert any("大佬福利抽奖" in t and "作者:vip_poster" in t for t in texts)
 
     await poller.stop()

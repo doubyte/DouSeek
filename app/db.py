@@ -27,8 +27,8 @@ class UserSettingsRecord:
     enabled: bool
     initialized: bool
     quiet_hours: str = ""
-    show_summary: bool = True
-    show_author: bool = True
+    show_summary: bool = False
+    show_author: bool = False
 
 
 @dataclass(slots=True)
@@ -148,8 +148,8 @@ class Database:
                     enabled INTEGER NOT NULL DEFAULT 1,
                     initialized INTEGER NOT NULL DEFAULT 0,
                     quiet_hours TEXT NOT NULL DEFAULT '',
-                    show_summary INTEGER NOT NULL DEFAULT 1,
-                    show_author INTEGER NOT NULL DEFAULT 1,
+                    show_summary INTEGER NOT NULL DEFAULT 0,
+                    show_author INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
                     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -286,11 +286,11 @@ class Database:
             )
         if "show_summary" not in us_cols:
             await db.execute(
-                "ALTER TABLE user_settings ADD COLUMN show_summary INTEGER NOT NULL DEFAULT 1"
+                "ALTER TABLE user_settings ADD COLUMN show_summary INTEGER NOT NULL DEFAULT 0"
             )
         if "show_author" not in us_cols:
             await db.execute(
-                "ALTER TABLE user_settings ADD COLUMN show_author INTEGER NOT NULL DEFAULT 1"
+                "ALTER TABLE user_settings ADD COLUMN show_author INTEGER NOT NULL DEFAULT 0"
             )
 
         # delivery_history migrations
@@ -357,7 +357,7 @@ class Database:
                     user_id, category_slugs, enabled, initialized,
                     quiet_hours, show_summary, show_author, created_at, updated_at
                 )
-                VALUES (?, '', ?, ?, '', 1, 1, ?, ?)
+                VALUES (?, '', ?, ?, '', 0, 0, ?, ?)
                 """,
                 (
                     user_id,
@@ -473,7 +473,7 @@ class Database:
                     user_id, category_slugs, enabled, initialized,
                     quiet_hours, show_summary, show_author, created_at, updated_at
                 )
-                VALUES (?, '', 1, 0, '', 1, 1, ?, ?)
+                VALUES (?, '', 1, 0, '', 0, 0, ?, ?)
                 """,
                 (user_id, now, now),
             )

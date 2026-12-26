@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from app.matcher import find_highlight_spans, format_rule_display
+from app.matcher import extract_matched_labels, find_highlight_spans
 from app.utils import escape_html
 
 
@@ -44,32 +44,35 @@ class MessageFormatter:
         published_at: str = "",
         summary_preview: str = "",
         extra_labels: Sequence[str] = (),
-        show_author: bool = True,
-        show_summary: bool = True,
+        matched_labels: Sequence[str] | None = None,
+        full_text: str = "",
+        show_author: bool = False,
+        show_summary: bool = False,
     ) -> str:
-        highlighted = highlight_title(
-            title,
-            matched_rules,
-            timeout_seconds=self.regex_timeout_seconds,
+        labels = (
+            list(matched_labels)
+            if matched_labels is not None
+            else extract_matched_labels(
+                title=title,
+                full_text=full_text or title,
+                matched_rules=matched_rules,
+                extra_labels=extra_labels,
+                timeout_seconds=self.regex_timeout_seconds,
+            )
         )
-        labels = [format_rule_display(rule) for rule in matched_rules]
-        labels.extend(extra_labels)
-        matched_text = escape_html("  ".join(labels) if labels else "未命中")
-        category_text = escape_html(category_name)
+        title_text = escape_html(title)
         link_text = escape_html(link)
+        category_text = escape_html(category_name)
 
-        lines = [
-            f'<a href="{link_text}"><b>{highlighted}</b></a>',
-            f"⚡️ 命中：{matched_text}",
-        ]
+        lines = [f'<a href="{link_text}">{title_text}</a>']
+        if labels:
+            matched_text = escape_html("、".join(labels))
+            lines.append(f"⚡️⚡️⚡️ 关键词：{matched_text}")
 
-        meta_parts = [f"🏷️ 版块：<code>{category_text}</code>"]
+        meta_parts = [f"🏷️🏷️🏷️ 版 块：<u>{category_text}</u>"]
         if show_author and author:
             meta_parts.append(f"👤 {escape_html(author)}")
         lines.append("   ".join(meta_parts))
-
-        if published_at and published_at != "未知":
-            lines.append(f"🕒 时间：{escape_html(published_at)}")
 
         if show_summary and summary_preview:
             lines.append(f"📝 {escape_html(summary_preview)}")

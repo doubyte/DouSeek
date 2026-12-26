@@ -11,7 +11,12 @@ from telegram.error import Forbidden, NetworkError, RetryAfter, TelegramError, T
 from app.config import Settings
 from app.db import Database, PollingUserRecord
 from app.formatter import MessageFormatter
-from app.matcher import format_rule_display, match_block_rules, match_keyword_rules
+from app.matcher import (
+    extract_matched_labels,
+    format_rule_display,
+    match_block_rules,
+    match_keyword_rules,
+)
 from app.rss import FeedClient, FeedEntry
 from app.utils import is_in_quiet_hours
 
@@ -328,12 +333,20 @@ class FeedPoller:
                 continue
 
             extra_labels = [f"作者:{followed_rule.author}"] if followed_rule else []
-            matched_labels = [format_rule_display(rule) for rule in matched_rules] + extra_labels
+            matched_labels = extract_matched_labels(
+                title=entry.title,
+                full_text=entry.source_text,
+                matched_rules=matched_rules,
+                extra_labels=extra_labels,
+                timeout_seconds=self.settings.regex_timeout_seconds,
+            )
 
             message = self.formatter.render(
                 title=entry.title,
                 link=entry.link,
                 matched_rules=matched_rules,
+                matched_labels=matched_labels,
+                full_text=entry.source_text,
                 category_name=entry.category_name,
                 author=entry.author,
                 published_at=entry.published_at,

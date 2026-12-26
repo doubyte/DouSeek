@@ -192,6 +192,165 @@ def format_rule_display(record) -> str:
     return record.keyword
 
 
+def _truncate_term(text: str, max_length: int) -> str:
+    cleaned = " ".join(text.split())
+    if max_length <= 0 or len(cleaned) <= max_length:
+        return cleaned
+    return cleaned[: max_length - 1].rstrip() + "…"
+
+
+def _extract_group_terms(match, max_term_length: int) -> list[str]:
+    """Extract concise, deduplicated non-empty capturing group matches ordered left-to-right."""
+    groups = match.groups()
+    if not groups:
+        return []
+
+    raw_items: list[tuple[int, int, str]] = []
+    for idx in range(1, len(groups) + 1):
+        val = match.group(idx)
+        if not val:
+            continue
+        cleaned = " ".join(val.split())
+        if not cleaned:
+            continue
+        start, end = match.span(idx)
+        if start < 0 or end <= start:
+            continue
+        raw_items.append((start, end, cleaned))
+
+    if not raw_items:
+        return []
+
+    # Drop redundant nested captures:
+    # - if outer is reasonably short (<= max_term_length), drop inner spans contained in outer;
+    # - if outer is too long (> max_term_length) and contains a shorter inner span, drop outer.
+    kept: list[tuple[int, int, str]] = []
+    for i, (s1, e1, t1) in enumerate(raw_items):
+        drop = False
+        for j, (s2, e2, t2) in enumerate(raw_items):
+            if i == j:
+                continue
+            if s1 == s2 and e1 == e2:
+                if j < i:
+                    drop = True
+                    break
+            elif s2 <= s1 and e1 <= e2:
+                # i is inside j
+                if len(t2) <= max_term_length:
+                    drop = True
+                    break
+            elif s1 <= s2 and e2 <= e1:
+                # j is inside i
+                if len(t1) > max_term_length and len(t2) <= max_term_length:
+                    drop = True
+                    break
+        if not drop:
+            kept.append((s1, e1, t1))
+
+    kept.sort(key=lambda item: (item[0], item[1]))
+    result: list[str] = []
+    seen: set[str] = set()
+    for _, _, text in kept:
+        clipped = _truncate_term(text, max_term_length)
+        key = clipped.lower()
+        if clipped and key not in seen:
+            seen.add(key)
+            result.append(clipped)
+    return result
+
+
+def extract_regex_matched_terms(
+    pattern: str,
+    *,
+    title: str,
+    full_text: str,
+    match_scope: str = "all",
+    timeout_seconds: float = 0.05,
+    max_term_length: int = 24,
+) -> list[str]:
+    """Extract short human-readable matched text(s) for a regex rule without exposing raw regex."""
+    target = title
+    match = _regex_search(pattern, title, timeout_seconds)
+    if match is None and match_scope != "title" and full_text and full_text != title:
+        target = full_text
+        match = _regex_search(pattern, full_text, timeout_seconds)
+    if match is None:
+        return []
+
+    full_match = " ".join((match.group(0) or "").split())
+    group_terms = _extract_group_terms(match, max_term_length)
+
+    if not full_match:
+        if group_terms:
+            return group_terms
+        # Fallback for lookahead regexes using non-capturing groups (?:...)
+        if "(?:" in pattern and std_re.search(r"\\[1-9]", pattern) is None:
+            capturing_pattern = pattern.replace("(?:", "(")
+            alt_match = _regex_search(capturing_pattern, target, timeout_seconds)
+            if alt_match is not None:
+                alt_terms = _extract_group_terms(alt_match, max_term_length)
+                if alt_terms:
+                    return alt_terms
+        return []
+
+    if len(full_match) <= max_term_length:
+        return [full_match]
+    if group_terms:
+        return group_terms
+    return [_truncate_term(full_match, max_term_length)]
+
+
+def extract_matched_labels(
+    *,
+    title: str,
+    full_text: str,
+    matched_rules: Sequence,
+    extra_labels: Sequence[str] = (),
+    timeout_seconds: float = 0.05,
+    max_term_length: int = 24,
+) -> list[str]:
+    """Build concise display labels for matched rules (short matched words for regex rules)."""
+    labels: list[str] = []
+    seen: set[str] = set()
+
+    def _add(label: str) -> None:
+        cleaned = label.strip()
+        if not cleaned:
+            return
+        key = cleaned.lower()
+        if key not in seen:
+            seen.add(key)
+            labels.append(cleaned)
+
+    for rule in matched_rules:
+        if isinstance(rule, str):
+            _add(rule)
+            continue
+        match_type = _infer_match_type(rule)
+        if match_type == "regex":
+            scope = getattr(rule, "match_scope", "all") or "all"
+            terms = extract_regex_matched_terms(
+                rule.keyword,
+                title=title,
+                full_text=full_text,
+                match_scope=scope,
+                timeout_seconds=timeout_seconds,
+                max_term_length=max_term_length,
+            )
+            if terms:
+                for term in terms:
+                    _add(term)
+            else:
+                _add("正则命中")
+        else:
+            _add(rule.keyword)
+
+    for label in extra_labels:
+        _add(label)
+
+    return labels
+
+
 @dataclass(slots=True)
 class TestEvaluationResult:
     matched_blocks: list

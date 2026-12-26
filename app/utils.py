@@ -7,6 +7,7 @@ from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
 TAG_RE = re.compile(r"<[^>]+>")
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
 SPACE_RE = re.compile(r"\s+")
 QUIET_HOURS_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$")
 
@@ -14,7 +15,8 @@ QUIET_HOURS_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\
 def strip_html(value: str | None) -> str:
     if not value:
         return ""
-    plain = TAG_RE.sub(" ", html.unescape(value))
+    plain = ANSI_RE.sub("", html.unescape(value))
+    plain = TAG_RE.sub(" ", plain)
     return SPACE_RE.sub(" ", plain).strip()
 
 

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from app.matcher import (
     SUPPORTS_TIMEOUT,
     evaluate_test_text,
+    extract_matched_labels,
     find_highlight_spans,
     match_block_rules,
     match_keyword_rules,
@@ -149,3 +150,58 @@ def test_redos_timeout_protection():
         timeout_seconds=0.02,
     )
     assert matched == []
+
+
+def test_extract_matched_labels_for_regex_variants():
+    # 1. Lookahead capturing regex (real-world multi-condition rule)
+    lookahead = FakeKeyword(
+        1,
+        r"^(?=.*(美国|verizon|\b(us|lax)\b))(?=.*(家宽|商宽|verizon))",
+        "re:lookahead",
+        "",
+        "regex",
+        "title",
+    )
+    assert extract_matched_labels(
+        title="【NQ】EBSSystems Verizon Business 商宽 $4.99",
+        full_text="【NQ】EBSSystems Verizon Business 商宽 $4.99",
+        matched_rules=[lookahead],
+    ) == ["Verizon", "商宽"]
+
+    # Nested capture \b(us|lax)\b should deduplicate cleanly
+    assert extract_matched_labels(
+        title="LAX 家宽测评",
+        full_text="LAX 家宽测评",
+        matched_rules=[lookahead],
+    ) == ["LAX", "家宽"]
+
+    # 2. Lookahead non-capturing regex (?:...) fallback
+    non_cap = FakeKeyword(
+        2,
+        r"^(?=.*(?:新加坡|sg))(?=.*(?:家宽|原生))",
+        "re:noncap",
+        "",
+        "regex",
+        "all",
+    )
+    assert extract_matched_labels(
+        title="新加坡原生IP测速",
+        full_text="新加坡原生IP测速",
+        matched_rules=[non_cap],
+    ) == ["新加坡", "原生"]
+
+    # 3. Long match spanning body should pick short capturing groups instead of whole body
+    long_span = FakeKeyword(
+        3,
+        r"(新加坡|香港).*(家宽|原生)",
+        "re:longspan",
+        "",
+        "regex",
+        "all",
+    )
+    body = "新加坡" + "测试内容" * 30 + "家宽"
+    assert extract_matched_labels(
+        title="测速帖",
+        full_text=body,
+        matched_rules=[long_span],
+    ) == ["新加坡", "家宽"]

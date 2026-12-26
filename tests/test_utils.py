@@ -9,6 +9,7 @@ from app.utils import (
     is_in_quiet_hours,
     normalize_quiet_hours,
     parse_interactive_rule_input,
+    strip_html,
 )
 
 
@@ -47,3 +48,8 @@ def test_parse_interactive_rule_input():
 
 def test_format_iso_datetime():
     assert format_iso_datetime("2026-12-26T03:20:01.123456+00:00", "Asia/Shanghai") == "2026-12-26 11:20:01"
+
+
+def test_strip_html_removes_ansi_codes():
+    raw = "<p>\x1b[1mIP质量体检报告：\x1b[36m108.7.*.*\x1b[0m</p>"
+    assert strip_html(raw) == "IP质量体检报告：108.7.*.*"

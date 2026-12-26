@@ -114,7 +114,7 @@ class Settings:
             mark_as_read_on_first_poll=_parse_bool(os.getenv("MARK_AS_READ_ON_FIRST_POLL"), True),
             rss_alert_failure_threshold=max(1, int(os.getenv("RSS_ALERT_FAILURE_THRESHOLD", "10"))),
             rss_alert_cooldown_seconds=max(60, int(os.getenv("RSS_ALERT_COOLDOWN_SECONDS", "1800"))),
-            disable_web_page_preview=_parse_bool(os.getenv("DISABLE_WEB_PAGE_PREVIEW"), True),
+            disable_web_page_preview=_parse_bool(os.getenv("DISABLE_WEB_PAGE_PREVIEW"), False),
             summary_preview_length=max(0, int(os.getenv("SUMMARY_PREVIEW_LENGTH", "180"))),
             log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
             allowed_user_ids=allowed_user_ids,
