@@ -12,40 +12,48 @@
   "show_author": false,
   "keywords": [
     {
-      "name": "港台家宽运营商",
-      "keyword": "(?<![a-z0-9])(hinet|seednet|hkt|hkbn|hgc)(?![a-z0-9])",
+      "name": "港台家商宽运营商",
+      "keyword": "中华电信|台湾固网|(?<![a-z0-9])(hinet|seednet|hkt|hkbn|hgc|wtt)(?![a-z0-9])",
       "match_type": "regex",
       "match_scope": "title",
       "required_terms": null,
       "enabled": true
     },
     {
-      "name": "北美家宽运营商",
-      "keyword": "(?<![a-z0-9])(at&t|att|verizon|comcast|frontier|spectrum|cox|rogers|telus)(?![a-z0-9])",
+      "name": "北美家商宽运营商",
+      "keyword": "(?<![a-z0-9])(at&t|att|verizon|comcast|xfinity|fios|frontier|spectrum|cox|optimum|rogers|telus|shaw)(?![a-z0-9])",
       "match_type": "regex",
       "match_scope": "title",
       "required_terms": null,
       "enabled": true
     },
     {
-      "name": "亚太家宽",
-      "keyword": "^(?=.*(香港|新加坡|狮城|马来|大马|台湾|湾湾|台北|印尼|泰国|越南|日本|东京|大阪|韩国|首尔|(?<![a-z0-9])(hk|sg|tw|jp|kr|tyo|osa)(?![a-z0-9])))(?=.*(家宽|家庭宽带|原生|住宅|商宽|residential|(?<![a-z0-9])(isp|native)(?![a-z0-9])))",
+      "name": "亚太家商宽",
+      "keyword": "^(?=.*(香港|新加坡|狮城|马来|大马|台湾|湾湾|台北|印尼|泰国|越南|日本|东京|大阪|韩国|首尔|(?<![a-z0-9])(hk|sg|tw|jp|kr|tyo|osa)(?![a-z0-9])))(?=.*(家宽|商宽|原生|住宅|宽带|residential|(?<![a-z0-9])(isp|native)(?![a-z0-9])))",
       "match_type": "regex",
       "match_scope": "title",
       "required_terms": null,
       "enabled": true
     },
     {
-      "name": "北美家宽",
-      "keyword": "^(?=.*(美国|美西|美东|洛杉矶|西雅图|圣何塞|纽约|芝加哥|达拉斯|硅谷|北卡|迈阿密|加拿大|多伦多|温哥华|(?<![a-z0-9])(us|usa|la|lax|sjc|sea|nyc|ca|yyz|yvr)(?![a-z0-9])))(?=.*(家宽|家庭宽带|原生|住宅|商宽|residential|(?<![a-z0-9])(isp|native)(?![a-z0-9])))",
+      "name": "北美家商宽",
+      "keyword": "^(?=.*(美国|美西|美东|洛杉矶|西雅图|圣何塞|纽约|芝加哥|达拉斯|硅谷|北卡|迈阿密|加拿大|多伦多|温哥华|(?<![a-z0-9])(us|usa|la|lax|sjc|sea|nyc|ca|yyz|yvr)(?![a-z0-9])))(?=.*(家宽|商宽|原生|住宅|宽带|residential|(?<![a-z0-9])(isp|native)(?![a-z0-9])))",
       "match_type": "regex",
       "match_scope": "title",
       "required_terms": null,
       "enabled": true
     },
     {
-      "name": "欧洲家宽",
-      "keyword": "^(?=.*(西欧|北欧|欧洲|英国|伦敦|德国|法兰克福|法国|荷兰|瑞士|爱尔兰|比利时|奥地利|瑞典|挪威|丹麦|芬兰|冰岛|(?<![a-z0-9])(uk|de|fr|nl|ch|fi|fra|lon|ams)(?![a-z0-9])))(?=.*(家宽|家庭宽带|原生|住宅|商宽|residential|(?<![a-z0-9])(isp|native)(?![a-z0-9])))",
+      "name": "欧洲家商宽",
+      "keyword": "^(?=.*(西欧|北欧|欧洲|英国|伦敦|德国|法兰克福|法国|荷兰|瑞士|爱尔兰|比利时|奥地利|瑞典|挪威|丹麦|芬兰|冰岛|(?<![a-z0-9])(uk|de|fr|nl|ch|fi|fra|lon|ams)(?![a-z0-9])))(?=.*(家宽|商宽|原生|住宅|宽带|residential|(?<![a-z0-9])(isp|native)(?![a-z0-9])))",
+      "match_type": "regex",
+      "match_scope": "title",
+      "required_terms": null,
+      "enabled": true
+    },
+    {
+      "name": "商宽/企业宽带",
+      "keyword": "商(宽|业宽带)|企业宽带|business\\s*(broadband|fiber|isp)",
       "match_type": "regex",
       "match_scope": "title",
       "required_terms": null,
