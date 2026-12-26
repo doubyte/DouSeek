@@ -1,0 +1,9 @@
+services:
+  douseek:
+    build: .
+    container_name: douseek
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
