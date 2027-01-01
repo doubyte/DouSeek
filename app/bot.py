@@ -6,6 +6,7 @@ import logging
 from dataclasses import dataclass
 
 from telegram import Bot, BotCommand, Update
+from telegram.error import BadRequest
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -338,7 +339,7 @@ class BotHandlers:
 
     async def ensure_user(self, update: Update) -> UserRecord | None:
         if not update.effective_user or not update.effective_chat:
-            raise RuntimeError("当前更新没有用户信息")
+            return None
         if (
             self.settings.allowed_user_ids
             and update.effective_user.id not in self.settings.allowed_user_ids
@@ -856,7 +857,11 @@ class BotHandlers:
             scope = parts[2]
             context.user_data["preferred_scope"] = scope
             await query.answer(f"已选：{self._scope_label(scope)}")
-            await query.edit_message_reply_markup(reply_markup=build_new_rule_panel(scope))
+            try:
+                await query.edit_message_reply_markup(reply_markup=build_new_rule_panel(scope))
+            except BadRequest as exc:
+                if "message is not modified" not in str(exc).lower():
+                    raise
             return
 
         if action == "type" and len(parts) == 4:
@@ -1219,7 +1224,11 @@ class BotHandlers:
             scope = parts[2]
             context.user_data["preferred_scope"] = scope
             await query.answer(f"已选：{self._scope_label(scope)}")
-            await query.edit_message_reply_markup(reply_markup=build_new_block_panel(scope))
+            try:
+                await query.edit_message_reply_markup(reply_markup=build_new_block_panel(scope))
+            except BadRequest as exc:
+                if "message is not modified" not in str(exc).lower():
+                    raise
             return
 
         if action == "type" and len(parts) == 4:
@@ -1532,7 +1541,11 @@ class BotHandlers:
             await query.answer()
             return
 
-        await query.edit_message_reply_markup(reply_markup=build_category_keyboard(selected))
+        try:
+            await query.edit_message_reply_markup(reply_markup=build_category_keyboard(selected))
+        except BadRequest as exc:
+            if "message is not modified" not in str(exc).lower():
+                raise
 
     # ── Targets ──────────────────────────────────────────────────────
 
